@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#27227e" />
+  <meta name="description" content="Beautiful static weather app frontend — current conditions, hourly forecast, 7-day forecast and feedback." />
+  <title>Weather App</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='%23FFC531'/%3E%3Crect x='14.5' y='1.5' width='3' height='5' rx='1.5' fill='%23FFC531'/%3E%3Crect x='14.5' y='25.5' width='3' height='5' rx='1.5' fill='%23FFC531'/%3E%3Crect x='1.5' y='14.5' width='5' height='3' rx='1.5' fill='%23FFC531'/%3E%3Crect x='25.5' y='14.5' width='5' height='3' rx='1.5' fill='%23FFC531'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/tailwind.css" />
+</head>
+<body class="page-ambient">
+
+  <!-- Resolve time-of-day theme before first paint (prevents any theme flash) -->
+  <script>
+    (function () {
+      var pref = 'auto';
+      try { pref = localStorage.getItem('wx.theme') || 'auto'; } catch (e) { }
+      var n = new Date();
+      var m = n.getHours() * 60 + n.getMinutes();
+      var t = m >= 300 && m < 600 ? 'morning' : m < 840 ? 'day' : m < 1020 ? 'afternoon' : m < 1170 ? 'sunset' : 'night';
+      document.body.dataset.theme = pref === 'auto' ? t : pref;
+      var meta = { morning: '#4C42A8', day: '#2B2FA6', afternoon: '#33307E', sunset: '#3A2C74', night: '#141233' };
+      var mc = document.querySelector('meta[name="theme-color"]');
+      if (mc) mc.setAttribute('content', meta[t]);
+    })();
+  </script>
+
+  <!-- Fixed ambient backdrop around the app column (visible on desktop) -->
+  <div class="ambient-fx" aria-hidden="true">
+    <div class="sky-layer" data-sky="morning"></div>
+    <div class="sky-layer" data-sky="day"></div>
+    <div class="sky-layer" data-sky="afternoon"></div>
+    <div class="sky-layer" data-sky="sunset"></div>
+    <div class="sky-layer" data-sky="night"></div>
+  </div>
+
+  <!-- ======================= SVG SPRITE (weather + UI icons) ======================= -->
+  <svg width="0" height="0" class="absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <!-- soft shadow for big weather icons -->
+      <filter id="f-soft" x="-40%" y="-40%" width="180%" height="190%">
+        <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#1D1454" flood-opacity="0.35"/>
+      </filter>
+      <filter id="f-soft-sm" x="-40%" y="-40%" width="180%" height="190%">
+        <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1D1454" flood-opacity="0.3"/>
+      </filter>
+
+      <!-- cloud gradient (shared field across all cloud shapes) -->
+      <linearGradient id="g-cloud" gradientUnits="userSpaceOnUse" x1="34" y1="22" x2="55" y2="74">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="0.42" stop-color="#F1EEFB"/>
+        <stop offset="0.75" stop-color="#D6D0F2"/>
+        <stop offset="1" stop-color="#BCB1E6"/>
+      </linearGradient>
+      <radialGradient id="g-sun" cx="0.38" cy="0.32" r="0.8">
+        <stop offset="0" stop-color="#FFF7CF"/>
+        <stop offset="0.38" stop-color="#FFE477"/>
+        <stop offset="0.68" stop-color="#FFC531"/>
+        <stop offset="1" stop-color="#F49F0A"/>
+      </radialGradient>
+      <linearGradient id="g-ray" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFD75E"/>
+        <stop offset="1" stop-color="#FFAF1F"/>
+      </linearGradient>
+      <linearGradient id="g-moon" x1="0" y1="0" x2="0.85" y2="1">
+        <stop offset="0" stop-color="#9DACFF"/>
+        <stop offset="0.45" stop-color="#6E63F2"/>
+        <stop offset="1" stop-color="#4A3BD8"/>
+      </linearGradient>
+      <linearGradient id="g-drop" x1="0" y1="0" x2="0.35" y2="1">
+        <stop offset="0" stop-color="#B5EAFF"/>
+        <stop offset="0.45" stop-color="#55B0FF"/>
+        <stop offset="1" stop-color="#2C7CEC"/>
+      </linearGradient>
+      <linearGradient id="g-pill" x1="0" y1="0" x2="0.3" y2="1">
+        <stop offset="0" stop-color="#A9E2FF"/>
+        <stop offset="1" stop-color="#3D8BF5"/>
+      </linearGradient>
+      <linearGradient id="g-bolt" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#FFEB80"/>
+        <stop offset="0.5" stop-color="#FFC531"/>
+        <stop offset="1" stop-color="#F59B0B"/>
+      </linearGradient>
+
+      <!-- ============ PARTS ============ -->
+      <!-- Sun (centered on 0,0) -->
+      <g id="p-sun">
+        <g fill="url(#g-ray)">
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(45)"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(90)"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(135)"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(180)"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(225)"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(270)"/>
+          <rect x="-2.7" y="-24.5" width="5.4" height="8" rx="2.7" transform="rotate(315)"/>
+          <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="28s" repeatCount="indefinite"/>
+        </g>
+        <circle r="14.8" fill="url(#g-sun)"/>
+        <circle cx="-4.5" cy="-5.5" r="5" fill="#FFF3B8" opacity="0.5">
+          <animate attributeName="opacity" values="0.35;0.7;0.35" dur="3.6s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <!-- Cloud -->
+      <g id="p-cloud" filter="url(#f-soft)">
+        <g>
+          <circle cx="34" cy="48" r="15.5" fill="url(#g-cloud)"/>
+          <circle cx="55" cy="40" r="19.5" fill="url(#g-cloud)"/>
+          <circle cx="69" cy="51" r="12.5" fill="url(#g-cloud)"/>
+          <ellipse cx="50" cy="57" rx="28" ry="13" fill="url(#g-cloud)"/>
+          <ellipse cx="52" cy="30" rx="11" ry="6" fill="#FFFFFF" opacity="0.85"/>
+          <circle cx="36" cy="37" r="5.5" fill="#FFFFFF" opacity="0.45"/>
+          <animateTransform attributeName="transform" type="translate" values="0 0; 0 1.7; 0 0" dur="6.5s" repeatCount="indefinite"/>
+        </g>
+      </g>
+
+      <!-- Moon crescent (bulge right) -->
+      <g id="p-moon" filter="url(#f-soft-sm)">
+        <path d="M 6 -11.4 A 13 13 0 1 1 6 11.4 A 12.5 12.5 0 0 1 6 -11.4 Z" fill="url(#g-moon)"/>
+        <circle cx="1" cy="-6.5" r="2.4" fill="#C9D2FF" opacity="0.55">
+          <animate attributeName="opacity" values="0.3;0.75;0.3" dur="4.4s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <!-- Sparkles -->
+      <g id="p-sparkles" fill="#FFD66B">
+        <path d="M0 -5 C0.8 -1.4 1.4 -0.8 5 0 C1.4 0.8 0.8 1.4 0 5 C-0.8 1.4 -1.4 0.8 -5 0 C-1.4 -0.8 -0.8 -1.4 0 -5 Z"/>
+        <path d="M9 7.5 C9.6 9.9 10 10.3 12.4 10.9 C10 11.5 9.6 11.9 9 14.3 C8.4 11.9 8 11.5 5.6 10.9 C8 10.3 8.4 9.9 9 7.5 Z" fill="#FFFFFF" opacity="0.9"/>
+        <circle cx="-6.5" cy="10.5" r="1.8" opacity="0.85"/>
+        <animate attributeName="opacity" values="1;0.5;1" dur="2.6s" repeatCount="indefinite"/>
+        <animateTransform attributeName="transform" type="rotate" values="-10;10;-10" dur="5.2s" repeatCount="indefinite"/>
+      </g>
+
+      <!-- Rain drop -->
+      <g id="p-drop">
+        <path d="M 0 -7.5 C 0 -7.5 -5.6 -0.5 -5.6 3.4 A 5.6 5.6 0 0 0 5.6 3.4 C 5.6 -0.5 0 -7.5 0 -7.5 Z" fill="url(#g-drop)"/>
+        <ellipse cx="-1.8" cy="0.5" rx="1.5" ry="2.5" fill="#FFFFFF" opacity="0.55"/>
+      </g>
+      <g id="p-drops3">
+        <use href="#p-drop" transform="translate(-14,0) scale(0.9)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -4; 0 10" dur="2.1s" begin="-0.2s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="2.1s" begin="-0.2s" repeatCount="indefinite"/>
+        </use>
+        <use href="#p-drop" transform="translate(0,5) scale(1)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -4; 0 10" dur="2.3s" begin="-0.9s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="2.3s" begin="-0.9s" repeatCount="indefinite"/>
+        </use>
+        <use href="#p-drop" transform="translate(14,0) scale(0.9)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -4; 0 10" dur="1.9s" begin="-1.5s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="1.9s" begin="-1.5s" repeatCount="indefinite"/>
+        </use>
+      </g>
+
+      <!-- Diagonal rain pills -->
+      <g id="p-pills" fill="url(#g-pill)">
+        <rect x="-2.4" y="-5.75" width="4.8" height="11.5" rx="2.4" transform="translate(-15,2) rotate(24)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -5; 0 10" dur="2.0s" begin="-0.15s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="2.0s" begin="-0.15s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="-2.4" y="-5.75" width="4.8" height="11.5" rx="2.4" transform="translate(-4.5,3) rotate(24)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -5; 0 10" dur="2.2s" begin="-0.6s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="2.2s" begin="-0.6s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="-2.4" y="-5.75" width="4.8" height="11.5" rx="2.4" transform="translate(6,4) rotate(24)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -5; 0 10" dur="1.9s" begin="-1.0s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="1.9s" begin="-1.0s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="-2.4" y="-5.75" width="4.8" height="11.5" rx="2.4" transform="translate(-10.5,11) rotate(24)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -5; 0 10" dur="2.1s" begin="-1.35s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="2.1s" begin="-1.35s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="-2.4" y="-5.75" width="4.8" height="11.5" rx="2.4" transform="translate(0,12) rotate(24)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -5; 0 10" dur="1.8s" begin="-0.4s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="1.8s" begin="-0.4s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="-2.4" y="-5.75" width="4.8" height="11.5" rx="2.4" transform="translate(10.5,13) rotate(24)">
+          <animateTransform attributeName="transform" type="translate" additive="sum" values="0 -5; 0 10" dur="2.05s" begin="-1.7s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.18;0.6;1" dur="2.05s" begin="-1.7s" repeatCount="indefinite"/>
+        </rect>
+      </g>
+
+      <!-- Lightning bolt -->
+      <g id="p-bolt" filter="url(#f-soft-sm)">
+        <path d="M 2.2 -15 L -9.5 3.5 L -2.8 3.5 L -5.2 15 L 8.2 -2.5 L 1.2 -2.5 Z" fill="url(#g-bolt)">
+          <animate attributeName="opacity" values="1;1;0.15;1;1;0.4;1;1" keyTimes="0;0.5;0.54;0.58;0.84;0.87;0.9;1" dur="4.6s" repeatCount="indefinite"/>
+        </path>
+      </g>
+
+      <!-- Snow dots -->
+      <g id="p-snowdots" fill="#FFFFFF">
+        <circle cx="-16" cy="0" r="1.9" opacity="0.95">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.4s" begin="-0.4s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.2;0.65;1" dur="3.4s" begin="-0.4s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="-7" cy="4" r="1.7" opacity="0.9">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.0s" begin="-1.2s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.9;0.9;0" keyTimes="0;0.2;0.65;1" dur="3.0s" begin="-1.2s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="2" cy="0" r="1.9" opacity="0.95">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.6s" begin="-0.8s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.95;0.95;0" keyTimes="0;0.2;0.65;1" dur="3.6s" begin="-0.8s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="11" cy="4" r="1.7" opacity="0.9">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.2s" begin="-1.9s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.9;0.9;0" keyTimes="0;0.2;0.65;1" dur="3.2s" begin="-1.9s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="-11" cy="10" r="1.6" opacity="0.85">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.8s" begin="-1.5s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.85;0.85;0" keyTimes="0;0.2;0.65;1" dur="3.8s" begin="-1.5s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="-1" cy="11" r="1.8" opacity="0.9">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.1s" begin="-0.2s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.9;0.9;0" keyTimes="0;0.2;0.65;1" dur="3.1s" begin="-0.2s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="8" cy="12" r="1.5" opacity="0.85">
+          <animateTransform attributeName="transform" type="translate" values="0 -3; 0 6" dur="3.5s" begin="-2.3s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0.85;0.85;0" keyTimes="0;0.2;0.65;1" dur="3.5s" begin="-2.3s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <!-- Wind lines (feather-style, centered) -->
+      <g id="p-wind" fill="none" stroke="#F6F4FF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.95">
+        <path d="M9.59 4.59A2 2 0 1 1 11 8H2"/>
+        <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"/>
+        <path d="M12.59 19.41A2 2 0 1 0 14 16H2"/>
+        <animateTransform attributeName="transform" type="translate" values="0 0; -2.4 0; 0 0" dur="3.8s" repeatCount="indefinite"/>
+      </g>
+
+      <!-- ============ WEATHER ICONS (viewBox 0 0 96 92) ============ -->
+      <symbol id="ic-mostly-sunny" viewBox="0 0 96 92">
+        <use href="#p-sun" transform="translate(29,28) scale(1.2)"/>
+        <use href="#p-cloud" transform="translate(0,8) scale(1.16)"/>
+      </symbol>
+      <symbol id="ic-sunny" viewBox="0 0 96 92">
+        <use href="#p-sun" transform="translate(48,46) scale(1.5)"/>
+      </symbol>
+      <symbol id="ic-sun-cloud-l" viewBox="0 0 96 92">
+        <use href="#p-sun" transform="translate(26,26) scale(0.85)"/>
+        <use href="#p-cloud" transform="translate(14,20) scale(0.95)"/>
+      </symbol>
+      <symbol id="ic-sun-cloud-r" viewBox="0 0 96 92">
+        <use href="#p-sun" transform="translate(70,24) scale(0.85)"/>
+        <use href="#p-cloud" transform="translate(6,22) scale(0.95)"/>
+      </symbol>
+      <symbol id="ic-rain-sun" viewBox="0 0 96 92">
+        <use href="#p-sun" transform="translate(70,22) scale(0.8)"/>
+        <use href="#p-cloud" transform="translate(4,16) scale(0.95)"/>
+        <use href="#p-pills" transform="translate(38,72) scale(0.8)"/>
+      </symbol>
+      <symbol id="ic-night-rain" viewBox="0 0 96 92">
+        <use href="#p-sparkles" transform="translate(78,7)"/>
+        <use href="#p-moon" transform="translate(67,20) scale(1.1)"/>
+        <use href="#p-cloud" transform="translate(4,22) scale(0.95)"/>
+        <use href="#p-drops3" transform="translate(46,74) scale(0.9)"/>
+      </symbol>
+      <symbol id="ic-thunder" viewBox="0 0 96 92">
+        <use href="#p-cloud" transform="translate(2,10) scale(1.02)"/>
+        <use href="#p-bolt" transform="translate(30,62) scale(1.15)"/>
+        <use href="#p-drops3" transform="translate(62,74) scale(0.75)"/>
+      </symbol>
+      <symbol id="ic-snow-cloud" viewBox="0 0 96 92">
+        <use href="#p-cloud" transform="translate(2,10) scale(1.02)"/>
+        <use href="#p-snowdots" transform="translate(48,74) scale(1.05)"/>
+      </symbol>
+      <symbol id="ic-storm-cloud" viewBox="0 0 96 92">
+        <use href="#p-cloud" transform="translate(2,10) scale(1.02)"/>
+        <use href="#p-drops3" transform="translate(28,72) scale(0.8)"/>
+        <use href="#p-wind" transform="translate(63,72) scale(0.75) translate(-12,-12)"/>
+      </symbol>
+      <symbol id="ic-cloudy" viewBox="0 0 96 92">
+        <use href="#p-cloud" transform="translate(6,12) scale(1.02)"/>
+      </symbol>
+
+      <!-- ============ METRIC ICONS (viewBox 0 0 32 32) ============ -->
+      <symbol id="ic-umbrella" viewBox="0 0 32 32">
+        <path d="M16 2.2 L16 5" stroke="#F2EFFF" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+        <path d="M16 5 L16 23 a 3.4 3.4 0 0 1 -6.8 0" stroke="#F2EFFF" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+        <path d="M16 4 Q 6.5 7.5 3.5 16.5 A 3.2 2.4 0 0 0 9.5 17.5 Q 10.5 8.5 16 4 Z" fill="#8B7BFF"/>
+        <path d="M16 4 Q 10.5 8.5 9.5 17.5 A 3.2 2.4 0 0 0 16 18 L 16 4 Z" fill="#FFC531"/>
+        <path d="M16 4 L 16 18 A 3.2 2.4 0 0 0 22.5 17.5 Q 21.5 8.5 16 4 Z" fill="#4EA8FF"/>
+        <path d="M16 4 Q 21.5 8.5 22.5 17.5 A 3.2 2.4 0 0 0 28.5 16.5 Q 25.5 7.5 16 4 Z" fill="#8B7BFF"/>
+        <ellipse cx="10.5" cy="9" rx="1.8" ry="2.8" fill="#FFFFFF" opacity="0.4" transform="rotate(-24 10.5 9)"/>
+      </symbol>
+      <symbol id="ic-metric-drop" viewBox="0 0 32 32">
+        <use href="#p-drop" transform="translate(16,17) scale(1.5)"/>
+      </symbol>
+      <symbol id="ic-metric-wind" viewBox="0 0 32 32">
+        <g transform="translate(16,16) scale(1.05) translate(-12,-12)">
+          <g fill="none" stroke="#F6F4FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.59 4.59A2 2 0 1 1 11 8H2"/>
+            <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"/>
+            <path d="M12.59 19.41A2 2 0 1 0 14 16H2"/>
+          </g>
+        </g>
+      </symbol>
+
+      <!-- ============ UI ICONS (viewBox 0 0 24 24) ============ -->
+      <symbol id="ui-grid" viewBox="0 0 24 24">
+        <g fill="currentColor">
+          <rect x="4" y="4" width="7" height="7" rx="2"/>
+          <rect x="13" y="4" width="7" height="7" rx="2"/>
+          <rect x="4" y="13" width="7" height="7" rx="2"/>
+          <rect x="13" y="13" width="7" height="7" rx="2"/>
+        </g>
+      </symbol>
+      <symbol id="ui-refresh" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 4v6h-6"/>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L21 10"/>
+        </g>
+      </symbol>
+      <symbol id="ui-back" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="19" y1="12" x2="5" y2="12"/>
+          <polyline points="12 19 5 12 12 5"/>
+        </g>
+      </symbol>
+      <symbol id="ui-search" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/>
+          <line x1="21" y1="21" x2="16.1" y2="16.1"/>
+        </g>
+      </symbol>
+      <symbol id="ui-pin" viewBox="0 0 24 24">
+        <path fill="currentColor" fill-rule="evenodd" d="M12 2.4c-4.2 0-7.6 3.24-7.6 7.5 0 5.28 6.1 10.72 7.18 11.66a.64.64 0 0 0 .84 0C13.5 20.62 19.6 15.18 19.6 9.9c0-4.26-3.4-7.5-7.6-7.5zm0 10.2a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/>
+      </symbol>
+      <symbol id="ui-home" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M11.65 2.32a1 1 0 0 1 1.3 0l8 6.86a1 1 0 0 1 .35.76V20a1.6 1.6 0 0 1-1.6 1.6h-4.2v-5.1a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5.1H4.3A1.6 1.6 0 0 1 2.7 20v-10.06a1 1 0 0 1 .35-.76l8-6.86z"/>
+      </symbol>
+      <symbol id="ui-user" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 21v-1.5A4.5 4.5 0 0 0 15.5 15h-7A4.5 4.5 0 0 0 4 19.5V21"/>
+          <circle cx="12" cy="8" r="4"/>
+        </g>
+      </symbol>
+      <symbol id="ui-bell" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7.5-2.5 7.5h17S18 15 18 9"/>
+          <path d="M10.3 20a2 2 0 0 0 3.4 0"/>
+        </g>
+      </symbol>
+      <symbol id="ui-plus" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </g>
+      </symbol>
+    </defs>
+  </svg>
+
+  <!-- ======================= APP ======================= -->
+  <div id="app" class="relative mx-auto w-full max-w-app app-bg min-h-app shadow-[0_0_90px_rgba(10,6,40,0.55)]">
+
+    <!-- ======================= ANIMATED SKY (follows the time-of-day theme) ======================= -->
+    <div class="sky-fx" aria-hidden="true">
+      <div class="sky-layer" data-sky="morning"></div>
+      <div class="sky-layer" data-sky="day"></div>
+      <div class="sky-layer" data-sky="afternoon"></div>
+      <div class="sky-layer" data-sky="sunset"></div>
+      <div class="sky-layer" data-sky="night"></div>
+
+      <!-- breathing sun orb (top-right corner) -->
+      <div class="orb-sun"><i class="orb-halo"></i><i class="orb-core"></i></div>
+
+      <!-- bobbing crescent moon (top-left, night) -->
+      <svg class="orb-moon" viewBox="0 0 64 64">
+        <defs>
+          <linearGradient id="g-sky-moon" x1="0" y1="0" x2="0.9" y2="1">
+            <stop offset="0" stop-color="#EDEFFF"/>
+            <stop offset="1" stop-color="#98A4F2"/>
+          </linearGradient>
+        </defs>
+        <path d="M 46 7 A 26 26 0 1 0 46 57 A 21.5 21.5 0 1 1 46 7 Z" fill="url(#g-sky-moon)"/>
+        <circle cx="31" cy="24" r="3" fill="#CBD3FF" opacity="0.65"/>
+        <circle cx="38" cy="40" r="2.2" fill="#CBD3FF" opacity="0.45"/>
+      </svg>
+
+      <!-- twinkling stars (night) -->
+      <div class="stars">
+        <i style="--x:9%;--y:15%;--s:2.5px;--d:2.8s;--b:0s"></i>
+        <i style="--x:22%;--y:7%;--s:2px;--d:3.4s;--b:0.7s"></i>
+        <i style="--x:38%;--y:12%;--s:3px;--d:2.4s;--b:1.2s"></i>
+        <i style="--x:57%;--y:6%;--s:2px;--d:3s;--b:0.3s"></i>
+        <i style="--x:73%;--y:17%;--s:2.5px;--d:3.6s;--b:1.6s"></i>
+        <i style="--x:88%;--y:10%;--s:2px;--d:2.6s;--b:0.9s"></i>
+        <i style="--x:81%;--y:29%;--s:2px;--d:3.2s;--b:1.9s"></i>
+        <i style="--x:15%;--y:28%;--s:2px;--d:3.8s;--b:0.4s"></i>
+        <i style="--x:46%;--y:22%;--s:1.8px;--d:2.9s;--b:2.2s"></i>
+        <i style="--x:65%;--y:25%;--s:2.2px;--d:3.3s;--b:1.4s"></i>
+      </div>
+
+      <!-- slowly drifting clouds -->
+      <svg class="drift-cloud dc-1" viewBox="0 0 200 70"><g fill="#FFFFFF"><ellipse cx="58" cy="46" rx="50" ry="18"/><circle cx="84" cy="30" r="20"/><circle cx="124" cy="34" r="16"/><ellipse cx="146" cy="48" rx="40" ry="14"/></g></svg>
+      <svg class="drift-cloud dc-2" viewBox="0 0 200 70"><g fill="#FFFFFF" fill-opacity="0.7"><ellipse cx="58" cy="46" rx="50" ry="18"/><circle cx="84" cy="30" r="20"/><circle cx="124" cy="34" r="16"/><ellipse cx="146" cy="48" rx="40" ry="14"/></g></svg>
+      <svg class="drift-cloud dc-3" viewBox="0 0 200 70"><g fill="#FFFFFF" fill-opacity="0.85"><ellipse cx="58" cy="46" rx="50" ry="18"/><circle cx="84" cy="30" r="20"/><circle cx="124" cy="34" r="16"/><ellipse cx="146" cy="48" rx="40" ry="14"/></g></svg>
+    </div>
+
+    <!-- soft cloud shapes at the bottom of the background -->
+    <svg class="pointer-events-none absolute inset-x-0 bottom-0 h-[420px] w-full" viewBox="0 0 430 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <g fill="#FFFFFF">
+        <circle cx="215" cy="330" r="200" opacity="0.035"/>
+        <circle cx="60" cy="392" r="120" opacity="0.06"/>
+        <circle cx="235" cy="412" r="145" opacity="0.07"/>
+        <circle cx="390" cy="390" r="115" opacity="0.055"/>
+        <circle cx="160" cy="332" r="92" opacity="0.05"/>
+        <circle cx="315" cy="330" r="80" opacity="0.045"/>
+      </g>
+    </svg>
+
+    <main id="views" class="relative">
+
+      <!-- ================= HOME ================= -->
+      <section class="view" id="view-home" data-route="/">
+        <header class="sticky top-0 z-30 relative flex items-center justify-between px-5 pt-4 pb-3 header-grad">
+          <div class="relative">
+            <button type="button" id="btn-menu" class="icon-btn" aria-label="Menu" aria-expanded="false">
+              <svg class="h-[22px] w-[22px]"><use href="#ui-grid"/></svg>
+            </button>
+            <div id="menu-pop" class="hidden absolute left-0 top-[52px] z-40 w-48 rounded-2xl menu-grad p-2 shadow-2xl ring-1 ring-white/10 backdrop-blur">
+              <a href="#/search" class="menu-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium hover:bg-white/10">
+                <svg class="h-[18px] w-[18px]"><use href="#ui-search"/></svg>Search City
+              </a>
+              <a href="#/forecast" class="menu-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium hover:bg-white/10">
+                <svg class="h-[18px] w-[18px]"><use href="#ui-grid"/></svg>7-Day Forecast
+              </a>
+              <a href="#/feedback" class="menu-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium hover:bg-white/10">
+                <svg class="h-[18px] w-[18px]"><use href="#ui-bell"/></svg>Feedback
+              </a>
+              <div class="mt-1.5 border-t border-white/10 px-1 pt-2">
+                <p class="px-2 pb-1.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-white/45">Sky theme</p>
+                <div class="grid grid-cols-2 gap-1">
+                  <button type="button" class="theme-opt" data-theme-opt="auto">Auto</button>
+                  <button type="button" class="theme-opt" data-theme-opt="morning">Morning</button>
+                  <button type="button" class="theme-opt" data-theme-opt="day">Day</button>
+                  <button type="button" class="theme-opt" data-theme-opt="afternoon">Afternoon</button>
+                  <button type="button" class="theme-opt" data-theme-opt="sunset">Sunset</button>
+                  <button type="button" class="theme-opt" data-theme-opt="night">Night</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <h1 id="home-city" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[17px] font-bold">Surat</h1>
+          <button type="button" id="btn-refresh" class="icon-btn" aria-label="Refresh">
+            <svg id="ic-refresh" class="h-[21px] w-[21px]"><use href="#ui-refresh"/></svg>
+          </button>
+        </header>
+
+        <div class="pb-32">
+          <!-- hero -->
+          <div class="relative mt-5 flex flex-col items-center px-6 text-center">
+            <div class="pointer-events-none absolute -top-6 h-[340px] w-[340px] rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.10),transparent_62%)] hero-halo"></div>
+            <p id="hero-cond" class="relative text-[17px] font-semibold">Mostly Sunny</p>
+            <svg class="float-soft relative mt-1 h-[205px] w-[212px]" id="hero-icon" aria-hidden="true"><use id="hero-icon-use" href="#ic-mostly-sunny"/></svg>
+            <p id="hero-temp" class="relative -mt-3 text-[92px] font-bold leading-[0.95] tracking-tight">23°</p>
+            <p id="hero-date" class="relative mt-2 text-[15px] font-medium text-white/90">Friday, 26 August 2022 | 10:00</p>
+          </div>
+
+          <!-- metrics -->
+          <div class="px-6">
+            <div class="mx-auto mt-7 grid max-w-[352px] grid-cols-3 rounded-2xl bg-white/[0.14] py-4 shadow-[0_14px_34px_rgba(22,14,66,0.28)] stagger">
+              <div class="flex flex-col items-center">
+                <svg class="h-7 w-7"><use href="#ic-umbrella"/></svg>
+                <p id="hero-precip" class="mt-1.5 text-[17px] font-bold leading-none">30%</p>
+                <p class="mt-1.5 text-[13.5px] font-medium text-white/85">Precipitation</p>
+              </div>
+              <div class="flex flex-col items-center">
+                <svg class="h-7 w-7"><use href="#ic-metric-drop"/></svg>
+                <p id="hero-hum" class="mt-1.5 text-[17px] font-bold leading-none">20%</p>
+                <p class="mt-1.5 text-[13.5px] font-medium text-white/85">Humidity</p>
+              </div>
+              <div class="flex flex-col items-center">
+                <svg class="h-7 w-7"><use href="#ic-metric-wind"/></svg>
+                <p id="hero-wind" class="mt-1.5 text-[17px] font-bold leading-none">9km/h</p>
+                <p class="mt-1.5 text-[13.5px] font-medium text-white/85">Wind Speed</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- today / hourly -->
+          <div class="mt-8 flex items-center justify-between px-6">
+            <h2 class="text-[17px] font-bold">Today</h2>
+            <a href="#/forecast" class="text-[15px] font-bold text-white/95 hover:text-white hover:underline underline-offset-4">7-Day Forecasts</a>
+          </div>
+          <div id="hourly-row" class="stagger scrollbar-hide mt-3 flex snap-x gap-2.5 overflow-x-auto px-6 pb-1"></div>
+
+          <!-- other cities -->
+          <div class="mt-8 flex items-center justify-between px-6">
+            <h2 class="text-[17px] font-bold">Other Cities</h2>
+            <a href="#/search" class="grid h-9 w-9 place-items-center rounded-full transition hover:bg-white/10 active:scale-90" aria-label="Add city">
+              <svg class="h-5 w-5"><use href="#ui-plus"/></svg>
+            </a>
+          </div>
+          <div id="cities-row" class="stagger scrollbar-hide mt-3 flex snap-x gap-3 overflow-x-auto px-6 pb-1"></div>
+        </div>
+      </section>
+
+      <!-- ================= SEARCH ================= -->
+      <section class="view" id="view-search" data-route="/search">
+        <header class="sticky top-0 z-30 relative flex items-center justify-between px-5 pt-4 pb-3 header-grad">
+          <a href="#/" class="icon-btn" aria-label="Back">
+            <svg class="h-[22px] w-[22px]"><use href="#ui-back"/></svg>
+          </a>
+          <h1 class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[17px] font-bold">Search for City</h1>
+          <span class="w-11"></span>
+        </header>
+
+        <div class="pb-32">
+          <div class="mt-4 flex items-center gap-3 px-6">
+            <div class="relative flex-1">
+              <svg class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-white/90"><use href="#ui-search"/></svg>
+              <input id="search-input" type="text" placeholder="Bangalore" autocomplete="off" autocapitalize="words"
+                     class="h-12 w-full rounded-full bg-white/[0.12] pl-11 pr-4 text-[15px] font-medium text-white placeholder-white/45 outline-none ring-white/25 transition focus:ring-2" />
+            </div>
+            <button type="button" id="btn-loc" class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/[0.22] transition hover:bg-white/[0.3] active:scale-90" aria-label="Use my location">
+              <svg class="h-[22px] w-[22px]"><use href="#ui-pin"/></svg>
+            </button>
+          </div>
+
+          <div id="search-list" class="stagger mt-9 space-y-9 px-6"></div>
+
+          <div id="search-empty" class="hidden px-6 pt-10 text-center">
+            <p class="text-[16px] font-semibold">No results for &ldquo;<span id="search-q"></span>&rdquo;</p>
+            <p class="mt-1.5 text-[13px] text-white/70">Try Mumbai, Chennai, Manali or Surat</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 7 DAYS ================= -->
+      <section class="view" id="view-forecast" data-route="/forecast">
+        <header class="sticky top-0 z-30 relative flex items-center justify-between px-5 pt-4 pb-3 header-grad">
+          <a href="#/" class="icon-btn" aria-label="Back">
+            <svg class="h-[22px] w-[22px]"><use href="#ui-back"/></svg>
+          </a>
+          <h1 class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[17px] font-bold">7 Days</h1>
+          <span class="w-11"></span>
+        </header>
+
+        <div class="pb-32">
+          <div class="mx-6 mt-5 rounded-3xl bg-white/[0.15] px-6 pb-6 pt-5 shadow-[0_18px_44px_rgba(22,14,66,0.3)]">
+            <div class="flex items-center justify-between">
+              <svg id="fc-icon" class="-ml-3 h-[148px] w-[154px] shrink-0" aria-hidden="true"><use id="fc-icon-use" href="#ic-mostly-sunny"/></svg>
+              <div class="flex items-start">
+                <span id="fc-hi" class="text-[62px] font-bold leading-none tracking-tight">23°</span>
+                <span class="mx-1.5 mt-2 text-[44px] font-light leading-none text-white/85">/</span>
+                <span id="fc-lo" class="mt-9 text-[26px] font-semibold leading-none text-white/95">17°</span>
+              </div>
+            </div>
+            <div class="mt-5 grid grid-cols-3 border-t border-white/10 pt-5 stagger">
+              <div class="flex flex-col items-center">
+                <svg class="h-7 w-7"><use href="#ic-umbrella"/></svg>
+                <p id="fc-precip" class="mt-1.5 text-[17px] font-bold leading-none">30%</p>
+                <p class="mt-1.5 text-[13.5px] font-medium text-white/85">Precipitation</p>
+              </div>
+              <div class="flex flex-col items-center">
+                <svg class="h-7 w-7"><use href="#ic-metric-drop"/></svg>
+                <p id="fc-hum" class="mt-1.5 text-[17px] font-bold leading-none">20%</p>
+                <p class="mt-1.5 text-[13.5px] font-medium text-white/85">Humidity</p>
+              </div>
+              <div class="flex flex-col items-center">
+                <svg class="h-7 w-7"><use href="#ic-metric-wind"/></svg>
+                <p id="fc-wind" class="mt-1.5 text-[17px] font-bold leading-none">9km/h</p>
+                <p class="mt-1.5 text-[13.5px] font-medium text-white/85">Wind Speed</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="week-list" class="stagger mt-7 space-y-1 px-6"></div>
+        </div>
+      </section>
+
+      <!-- ================= FEEDBACK ================= -->
+      <section class="view" id="view-feedback" data-route="/feedback">
+        <div class="flex flex-col min-h-app">
+          <header class="sticky top-0 z-30 relative flex items-center justify-between px-5 pt-4 pb-3 header-grad">
+            <a href="#/" class="icon-btn" aria-label="Back">
+              <svg class="h-[22px] w-[22px]"><use href="#ui-back"/></svg>
+            </a>
+            <h1 class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[17px] font-bold">Feedback</h1>
+            <span class="w-11"></span>
+          </header>
+
+          <div class="flex flex-1 flex-col">
+            <p class="max-w-[370px] px-6 pt-4 text-[17px] font-medium leading-relaxed text-white/95 text-balance">
+              Your feedback can help everyone see more accurate weather conditions!
+            </p>
+
+            <div id="feedback-grid" class="stagger mt-9 grid grid-cols-3 gap-x-2 gap-y-9 px-5"></div>
+
+            <div class="mt-auto px-6 pb-32 pt-10">
+              <button type="button" id="btn-submit"
+                      class="h-[52px] w-full rounded-full bg-white/[0.16] text-[17px] font-semibold tracking-wide transition hover:bg-white/[0.24] active:scale-[0.98]">
+                Submit
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ================= BOTTOM NAV ================= -->
+    <nav id="tabbar" class="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-app nav-grad pt-4">
+      <div class="flex items-center justify-around px-6 pb-2 pb-safe">
+        <button type="button" class="nav-tab grid h-12 w-16 place-items-center rounded-2xl transition" data-nav="home" data-route="#/" aria-label="Home">
+          <svg class="h-[25px] w-[25px]"><use href="#ui-home"/></svg>
+        </button>
+        <button type="button" class="nav-tab grid h-12 w-16 place-items-center rounded-2xl transition" data-nav="search" data-route="#/search" aria-label="Search">
+          <svg class="h-6 w-6"><use href="#ui-search"/></svg>
+        </button>
+        <button type="button" class="nav-tab grid h-12 w-16 place-items-center rounded-2xl transition" data-nav="profile" aria-label="Profile">
+          <svg class="h-6 w-6"><use href="#ui-user"/></svg>
+        </button>
+        <button type="button" class="nav-tab grid h-12 w-16 place-items-center rounded-2xl transition" data-nav="alerts" aria-label="Notifications">
+          <svg class="h-6 w-6"><use href="#ui-bell"/></svg>
+        </button>
+      </div>
+    </nav>
+
+    <!-- toast -->
+    <div id="toast" class="pointer-events-none fixed bottom-[96px] left-1/2 z-50 hidden -translate-x-1/2 whitespace-nowrap rounded-full menu-grad px-5 py-2.5 text-[14px] font-medium shadow-[0_12px_30px_rgba(10,6,40,0.5)] ring-1 ring-white/10 backdrop-blur"></div>
+  </div>
+
+  <noscript>
+    <p style="color:#fff;text-align:center;padding:24px;font-family:sans-serif;">Please enable JavaScript to use the weather app.</p>
+  </noscript>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
